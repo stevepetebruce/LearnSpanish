@@ -10,14 +10,16 @@ import { getConversationIdTag } from "@/features/conversations/dbCache"
 import { getLanguageInfoTag } from "@/features/languageInfos/dbCache"
 import { formatDateTime } from "@/lib/formatters"
 import { getCurrentUser } from "@/services/clerk/lib/getCurrentUser"
-import { CondensedMessages } from "@/services/hume/components/CondensedMessages"
-import { fetchChatMessages } from "@/services/hume/lib/api"
-import { condenseChatMessages } from "@/services/hume/lib/condenseChatMessages"
+import { CondensedMessages } from "@/services/elevenlabs/components/CondensedMessages"
+import { ElevenLabsConversationError } from "@/services/elevenlabs/lib/api"
+import { fetchConversationMessages } from "@/services/elevenlabs/lib/api"
+import { condenseMessages } from "@/services/elevenlabs/lib/condenseMessages"
 import { eq } from "drizzle-orm"
 import { Loader2Icon } from "lucide-react"
 import { cacheTag } from "next/dist/server/use-cache/cache-tag"
 import { notFound } from "next/navigation"
 import { Suspense } from "react"
+import { getUser } from "@/features/users/actions"
 
 export default async function ConversationPage({
   params,
@@ -91,17 +93,50 @@ export default async function ConversationPage({
 async function Messages({
   conversation,
 }: {
-  conversation: Promise<{ humeChatId: string | null }>
+  conversation: Promise<{ elevenConversationId: string | null }>
 }) {
   const { userId, redirectToSignIn } = await getCurrentUser({ allData: true })
   if (userId == null) {
     return redirectToSignIn()
   }
-  const humeChatId = await conversation
-  if (humeChatId == null) return notFound()
+  const { elevenConversationId } = await conversation
+  if (elevenConversationId == null) return notFound()
 
-  const condensedMessages = condenseChatMessages(await fetchChatMessages(humeChatId))
+  let condensedMessages: { isUser: boolean; content: string[] }[] = []
+  let transcriptErrorMessage: string | null = null
+
+  try {
+    condensedMessages = condenseMessages(await fetchConversationMessages(elevenConversationId))
+  } catch (error) {
+    if (
+      error instanceof ElevenLabsConversationError &&
+      error.statusCode === 401 &&
+      error.code === "unauthorized"
+    ) {
+      transcriptErrorMessage =
+        "Transcript unavailable: this ElevenLabs API key is missing convai_read permission."
+    } else {
+      transcriptErrorMessage =
+        error instanceof Error
+          ? error.message
+          : "Unable to load transcript from ElevenLabs right now."
+    }
+  }
+
   const user = await getUser(userId)
+
+  if (user == null) {
+    return (
+      <p className="text-sm text-muted-foreground max-w-5xl mx-auto">User profile unavailable.</p>
+    )
+  }
+
+  if (transcriptErrorMessage != null) {
+    return (
+      <p className="text-sm text-muted-foreground max-w-5xl mx-auto">{transcriptErrorMessage}</p>
+    )
+  }
+
   return (
     <CondensedMessages messages={condensedMessages} user={user} className="max-w-5xl mx-auto" />
   )

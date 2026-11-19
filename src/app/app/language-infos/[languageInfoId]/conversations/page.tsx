@@ -45,7 +45,7 @@ async function SuspendedPage({ languageInfoId }: { languageInfoId: string }) {
       <div className="flex gap-2 justify-between">
         <h1 className="text-3xl md:text-4xl lg:text-5xl">Conversations</h1>
         <Button asChild>
-          <Link href="{`/app/language-infos/${languageInfoId}/conversations/new`}">
+          <Link href={`/app/language-infos/${languageInfoId}/conversations/new`}>
             <PlusIcon />
             New Conversation
           </Link>
@@ -95,7 +95,7 @@ async function getConversations(languageInfoId: string, userId: string) {
   const data = await db.query.ConversationTable.findMany({
     where: and(
       eq(ConversationTable.languageInfoId, languageInfoId),
-      isNotNull(ConversationTable.humeChatId)
+      isNotNull(ConversationTable.elevenConversationId)
     ),
     with: { languageInfo: { columns: { userId: true } } },
     orderBy: desc(ConversationTable.updatedAt),

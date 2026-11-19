@@ -1,93 +1,149 @@
 "use client"
 import { Button } from "@/components/ui/button"
 import { LanguageInfoTable } from "@/drizzle/schema"
-import { useVoice, VoiceReadyState } from "@humeai/voice-react"
-import { env } from "@/data/env/client"
 import { Loader2Icon, MicIcon, MicOffIcon, PhoneOffIcon } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { CondensedMessages } from "@/services/hume/components/CondensedMessages"
-import { condensedChatMessages } from "@/services/hume/lib/condenseChatMessages"
+import { CondensedMessages } from "@/services/elevenlabs/components/CondensedMessages"
+import { condenseMessages } from "@/services/elevenlabs/lib/condenseMessages"
 import { createConversation, updateConversation } from "@/features/conversations/actions"
 import { errorToast } from "@/lib/errorToast"
 import { useRouter } from "next/navigation"
+import { useConversation } from "@elevenlabs/react"
+
+type LiveMessage = { role: "user" | "agent"; message: string }
+
+function formatDuration(totalSeconds: number) {
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+
+  const pad = (value: number) => value.toString().padStart(2, "0")
+  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
+}
 
 export default function StartCall({
   languageInfo,
   user,
-  accessToken,
 }: {
   languageInfo: Pick<
     typeof LanguageInfoTable.$inferSelect,
     "id" | "title" | "description" | "experienceLevel"
   >
   user: { name: string; imageUrl: string }
-  accessToken: string
 }) {
   const router = useRouter()
-  const { connect, readyState, chatMetadata, callDurationTimestamp } = useVoice()
+
   const [conversationId, setConversationId] = useState<string | null>(null)
-  const durationRef = useRef(callDurationTimestamp)
-  durationRef.current = callDurationTimestamp
+  const [messages, setMessages] = useState<LiveMessage[]>([])
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+  const [hasStartedSession, setHasStartedSession] = useState(false)
+  const [isFinishing, setIsFinishing] = useState(false)
 
-  // sync conversation Id
-  useEffect(() => {
-    if (conversationId == null || chatMetadata?.chatId == null) {
-      return
-    }
-    updateConversation(conversationId, { humeChatId: chatMetadata.chatId })
-  }, [chatMetadata?.chatId, conversationId])
+  const startedAtRef = useRef<number | null>(null)
+  const conversationIdRef = useRef<string | null>(null)
+  const durationRef = useRef("00:00:00")
 
-  // sync duration
-  useEffect(() => {
-    if (conversationId === null) {
-      return
-    }
-    const intervalId = setInterval(() => {
-      if (conversationId == null) return
-      if (durationRef.current != null) {
-        updateConversation(conversationId, { duration: durationRef.current })
+  const {
+    startSession,
+    endSession,
+    status,
+    message,
+    isMuted,
+    setMuted,
+    getInputByteFrequencyData,
+  } = useConversation({
+    onConnect: ({ conversationId: elevenConversationId }) => {
+      if (conversationIdRef.current != null) {
+        void updateConversation(conversationIdRef.current, { elevenConversationId })
       }
-    }, 10000) // every 10 seconds
-    return () => clearInterval(intervalId)
+    },
+    onMessage: (payload) => {
+      if (payload.role !== "user" && payload.role !== "agent") return
+      if (payload.message == null || payload.message.trim().length === 0) return
+      setMessages((current) => [...current, { role: payload.role, message: payload.message }])
+    },
+    onError: (errorMessage) => {
+      errorToast(errorMessage || "Unable to start conversation")
+    },
+  })
+
+  const callDuration = formatDuration(elapsedSeconds)
+  durationRef.current = callDuration
+
+  useEffect(() => {
+    conversationIdRef.current = conversationId
   }, [conversationId])
 
-  // handle disconnect
   useEffect(() => {
-    if (readyState !== VoiceReadyState.CLOSED) return
-    if (conversationId == null) {
-      router.push(`/app/language-infos/${languageInfo.id}/conversations`)
-    }
-    if (conversationId != null && durationRef.current != null) {
-      updateConversation(conversationId, { duration: durationRef.current })
-    }
-    router.push(`/app/language-infos/${languageInfo.id}/conversations/${conversationId}`)
-  }, [conversationId, readyState, router, languageInfo.id])
+    if (status !== "connected") return
 
-  if (readyState === VoiceReadyState.IDLE) {
+    if (startedAtRef.current == null) {
+      startedAtRef.current = Date.now() - elapsedSeconds * 1000
+    }
+
+    const intervalId = setInterval(() => {
+      if (startedAtRef.current == null) return
+      const nextSeconds = Math.max(0, Math.floor((Date.now() - startedAtRef.current) / 1000))
+      setElapsedSeconds(nextSeconds)
+    }, 1000)
+
+    return () => clearInterval(intervalId)
+  }, [elapsedSeconds, status])
+
+  useEffect(() => {
+    if (conversationId == null || !hasStartedSession) return
+
+    const intervalId = setInterval(() => {
+      if (conversationIdRef.current == null) return
+      void updateConversation(conversationIdRef.current, { duration: durationRef.current })
+    }, 10000) // every 10 seconds
+
+    return () => clearInterval(intervalId)
+  }, [conversationId, hasStartedSession])
+
+  useEffect(() => {
+    if (!hasStartedSession || status !== "disconnected" || isFinishing) return
+
+    setIsFinishing(true)
+
+    void (async () => {
+      if (conversationIdRef.current != null) {
+        await updateConversation(conversationIdRef.current, { duration: durationRef.current })
+        router.push(
+          `/app/language-infos/${languageInfo.id}/conversations/${conversationIdRef.current}`
+        )
+        return
+      }
+
+      router.push(`/app/language-infos/${languageInfo.id}/conversations`)
+    })()
+  }, [hasStartedSession, isFinishing, languageInfo.id, router, status])
+
+  if (status === "disconnected" && !hasStartedSession) {
     return (
       <div className="flex justify-center items-center h-screen-header">
         <Button
           size="lg"
           onClick={async () => {
-            // Create Chat
             const response = await createConversation({
               languageInfoId: languageInfo.id,
             })
+
             if (response.error) {
               return errorToast(response.message || "Error creating conversation")
             }
+
             setConversationId(response.id)
-            connect({
-              auth: { type: "accessToken", value: accessToken },
-              configId: env.NEXT_PUBLIC_HUME_CONFIG_ID,
-              sessionSettings: {
-                type: "session_settings",
-                variables: {
-                  userName: user.name,
-                  title: languageInfo.title || "Not Specified",
-                  description: languageInfo.description,
-                  experienceLevel: languageInfo.experienceLevel,
-                },
+            setHasStartedSession(true)
+            startedAtRef.current = Date.now()
+            setElapsedSeconds(0)
+
+            startSession({
+              dynamicVariables: {
+                userName: user.name,
+                title: languageInfo.title || "Not Specified",
+                description: languageInfo.description,
+                experienceLevel: languageInfo.experienceLevel,
               },
             })
           }}
@@ -97,7 +153,8 @@ export default function StartCall({
       </div>
     )
   }
-  if (readyState === VoiceReadyState.CONNECTING || readyState === VoiceReadyState.CLOSED) {
+
+  if (status === "connecting" || isFinishing) {
     return (
       <div className="h-screen-header flex items-center justify-center">
         <Loader2Icon className="size-24 animate-spin" />
@@ -105,42 +162,95 @@ export default function StartCall({
     )
   }
 
+  if (status === "error") {
+    return (
+      <div className="h-screen-header flex flex-col items-center justify-center gap-4">
+        <p className="text-sm text-muted-foreground">
+          {message || "Unable to connect to ElevenLabs."}
+        </p>
+        <Button
+          variant="outline"
+          onClick={() => router.push(`/app/language-infos/${languageInfo.id}/conversations`)}
+        >
+          Back to Conversations
+        </Button>
+      </div>
+    )
+  }
+
   return (
     <div className="overflow-y-auto h-screen-header flex flex-col-reverse">
       <div className="container py-6 flex flex-col items-center justify-end gap-4">
-        <Messages user={user} />
-        <Controls />
+        <Messages user={user} messages={messages} />
+        <Controls
+          callDuration={callDuration}
+          endSession={endSession}
+          isMuted={isMuted}
+          setMuted={setMuted}
+          getInputByteFrequencyData={getInputByteFrequencyData}
+          status={status}
+        />
       </div>
     </div>
   )
 }
 
-function Messages({ user }: { user: { name: string; imageUrl: string } }) {
-  const { messages, fft } = useVoice()
-
+function Messages({
+  user,
+  messages,
+}: {
+  user: { name: string; imageUrl: string }
+  messages: LiveMessage[]
+}) {
   const condensedMessages = useMemo(() => {
-    return condensedChatMessages(messages)
+    return condenseMessages(messages)
   }, [messages])
-  return (
-    <CondensedMessages
-      messages={condensedMessages}
-      user={user}
-      maxFft={Math.max(...fft)}
-      className="max-w-5xl"
-    />
-  )
+
+  return <CondensedMessages messages={condensedMessages} user={user} className="max-w-5xl" />
 }
 
-function Controls() {
-  const { disconnect, isMuted, mute, unmute, micFft, callDurationTimestamp } = useVoice()
+function Controls({
+  callDuration,
+  endSession,
+  isMuted,
+  setMuted,
+  getInputByteFrequencyData,
+  status,
+}: {
+  callDuration: string
+  endSession: () => void
+  isMuted: boolean
+  setMuted: (isMuted: boolean) => void
+  getInputByteFrequencyData: () => Uint8Array
+  status: "disconnected" | "connecting" | "connected" | "error"
+}) {
+  const [micFft, setMicFft] = useState<number[]>(Array.from({ length: 24 }, () => 0))
+
+  useEffect(() => {
+    if (status !== "connected") {
+      setMicFft(Array.from({ length: 24 }, () => 0))
+      return
+    }
+
+    const intervalId = setInterval(() => {
+      const rawFft = getInputByteFrequencyData()
+      if (rawFft.length === 0) return
+
+      const step = Math.max(1, Math.floor(rawFft.length / 24))
+      const normalized = Array.from({ length: 24 }, (_, index) => {
+        const value = rawFft[index * step] ?? 0
+        return value / 64
+      })
+
+      setMicFft(normalized)
+    }, 75)
+
+    return () => clearInterval(intervalId)
+  }, [getInputByteFrequencyData, status])
+
   return (
     <div className="flex gap-5 rounded border px-5 w-fit sticky bottom-6 bg-background items-center">
-      <Button
-        variant="ghost"
-        size="icon"
-        className="-mx-3"
-        onClick={() => (isMuted ? unmute() : mute())}
-      >
+      <Button variant="ghost" size="icon" className="-mx-3" onClick={() => setMuted(!isMuted)}>
         {isMuted ? (
           <MicOffIcon className="text-destructive size-6" />
         ) : (
@@ -151,8 +261,8 @@ function Controls() {
       <div className="self-stretch">
         <FftVisualizer fft={micFft} />
       </div>
-      <div className="tabular-nums text-sm text-muted-foreground">{callDurationTimestamp}</div>
-      <Button variant="ghost" size="icon" className="-mx-3" onClick={disconnect}>
+      <div className="tabular-nums text-sm text-muted-foreground">{callDuration}</div>
+      <Button variant="ghost" size="icon" className="-mx-3" onClick={endSession}>
         <PhoneOffIcon className="text-destructive" />
         <span className="sr-only">End Call</span>
       </Button>

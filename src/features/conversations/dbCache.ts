@@ -20,7 +20,7 @@ export function revalidateConversationCache({
   id: string
   languageInfoId: string
 }) {
-  revalidateTag(getConversationGlobalTag())
-  revalidateTag(getConversationLanguageInfoTag(languageInfoId))
-  revalidateTag(getConversationIdTag(id))
+  revalidateTag(getConversationGlobalTag(), "default")
+  revalidateTag(getConversationLanguageInfoTag(languageInfoId), "default")
+  revalidateTag(getConversationIdTag(id), "default")
 }

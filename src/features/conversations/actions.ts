@@ -34,7 +34,7 @@ export async function createConversation({
 
 export async function updateConversation(
   id: string,
-  data: { humeChatId?: string; duration?: string }
+  data: { elevenConversationId?: string; duration?: string }
 ) {
   const { userId } = await getCurrentUser()
   if (userId == null) {

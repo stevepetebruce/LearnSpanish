@@ -7,10 +7,8 @@ import { Loader2Icon } from "lucide-react"
 import { cacheTag } from "next/dist/server/use-cache/cache-tag"
 import { notFound } from "next/navigation"
 import { Suspense } from "react"
-import { fetchAccessToken } from "hume"
-import { env } from "@/data/env/server"
-import { VoiceProvider } from "@humeai/voice-react"
 import StartCall from "./_StartCall"
+import ElevenConversationProvider from "./_ElevenConversationProvider"
 
 export default async function NewConversationPage({
   params,
@@ -39,15 +37,15 @@ async function SuspendedComponent({ languageInfoId }: { languageInfoId: string }
   const languageInfo = await getLanguageInfo(languageInfoId, userId)
   if (languageInfo == null) return notFound()
 
-  const accessToken = await fetchAccessToken({
-    apiKey: env.HUME_API_KEY,
-    secretKey: env.HUME_SECRET_KEY,
-  })
+  const agentId = process.env.NEXT_PUBLIC_ELEVENLABS_AGENT_ID
+  if (agentId == null || agentId.length === 0) {
+    throw new Error("NEXT_PUBLIC_ELEVENLABS_AGENT_ID is not configured")
+  }
 
   return (
-    <VoiceProvider>
-      <StartCall languageInfo={languageInfo} user={user} accessToken={accessToken} />
-    </VoiceProvider>
+    <ElevenConversationProvider agentId={agentId}>
+      <StartCall languageInfo={languageInfo} user={user} />
+    </ElevenConversationProvider>
   )
 }
 

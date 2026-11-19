@@ -29,7 +29,7 @@ export default function ApPage() {
 
 async function LanguageInfos() {
   const { userId, redirectToSignIn } = await getCurrentUser()
-  if (userId === null) redirectToSignIn()
+  if (userId === null) return redirectToSignIn()
 
   const languageInfos = await getLanguageInfos(userId)
 

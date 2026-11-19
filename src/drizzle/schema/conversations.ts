@@ -9,7 +9,7 @@ export const ConversationTable = pgTable("conversations", {
     .references(() => LanguageInfoTable.id, { onDelete: "cascade" })
     .notNull(),
   duration: varchar().notNull(),
-  humeChatId: varchar(),
+  elevenConversationId: varchar(),
   feedback: varchar(),
   createdAt: createdAt,
   updatedAt: updatedAt,

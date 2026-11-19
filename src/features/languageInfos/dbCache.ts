@@ -14,7 +14,7 @@ export function getLanguageInfoTag(id: string) {
 }
 
 export function revalidateLanguageInfoCache(id: string, userId: string) {
-  revalidateTag(getLanguageInfoGlobalTag())
-  revalidateTag(getLanguageInfoUserTag(userId))
-  revalidateTag(getLanguageInfoTag(id))
+  revalidateTag(getLanguageInfoGlobalTag(), "default")
+  revalidateTag(getLanguageInfoUserTag(userId), "default")
+  revalidateTag(getLanguageInfoTag(id), "default")
 }
