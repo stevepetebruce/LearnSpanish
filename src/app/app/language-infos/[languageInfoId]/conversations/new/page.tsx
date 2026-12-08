@@ -5,10 +5,11 @@ import { getCurrentUser } from "@/services/clerk/lib/getCurrentUser"
 import { and, eq } from "drizzle-orm"
 import { Loader2Icon } from "lucide-react"
 import { cacheTag } from "next/dist/server/use-cache/cache-tag"
-import { notFound } from "next/navigation"
+import { notFound, redirect } from "next/navigation"
 import { Suspense } from "react"
 import StartCall from "./_StartCall"
 import ElevenConversationProvider from "./_ElevenConversationProvider"
+import { CreateConversation as canCreateConversation } from "@/features/conversations/permissions"
 
 export default async function NewConversationPage({
   params,
@@ -34,6 +35,7 @@ async function SuspendedComponent({ languageInfoId }: { languageInfoId: string }
   if (userId == null || user == null) {
     return redirectToSignIn()
   }
+  if (!(await canCreateConversation())) return redirect("/app/upgrade")
   const languageInfo = await getLanguageInfo(languageInfoId, userId)
   if (languageInfo == null) return notFound()
 

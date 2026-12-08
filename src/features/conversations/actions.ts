@@ -8,6 +8,8 @@ import { db } from "@/drizzle/db"
 import { and, eq } from "drizzle-orm"
 import { insertConversation, updateConversation as updateConversationDb } from "./db"
 import { getConversationIdTag } from "./dbCache"
+import { CreateConversation } from "./permissions"
+import { PLAN_LIMIT_MESSAGE } from "@/lib/errorToast"
 
 export async function createConversation({
   languageInfoId,
@@ -19,6 +21,9 @@ export async function createConversation({
     return { error: true, message: "You don't have permission." }
   }
   // TODO: permissions
+  if (!(await CreateConversation())) {
+    return { error: true, message: PLAN_LIMIT_MESSAGE }
+  }
   // TODO:Rate limit
   // language info
   const languageInfo = await getLanguageInfo(languageInfoId, userId)
