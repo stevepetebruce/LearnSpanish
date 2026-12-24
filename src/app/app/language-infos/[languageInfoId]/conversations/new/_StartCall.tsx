@@ -42,6 +42,7 @@ export default function StartCall({
   const startedAtRef = useRef<number | null>(null)
   const conversationIdRef = useRef<string | null>(null)
   const durationRef = useRef("00:00:00")
+  const hasConnectedSessionRef = useRef(false)
 
   const {
     startSession,
@@ -53,6 +54,9 @@ export default function StartCall({
     getInputByteFrequencyData,
   } = useConversation({
     onConnect: ({ conversationId: elevenConversationId }) => {
+      hasConnectedSessionRef.current = true
+      startedAtRef.current = Date.now()
+      setElapsedSeconds(0)
       if (conversationIdRef.current != null) {
         void updateConversation(conversationIdRef.current, { elevenConversationId })
       }
@@ -63,7 +67,26 @@ export default function StartCall({
       setMessages((current) => [...current, { role: payload.role, message: payload.message }])
     },
     onError: (errorMessage) => {
+      console.error("ElevenLabs conversation error:", errorMessage)
       errorToast(errorMessage || "Unable to start conversation")
+    },
+    onDisconnect: (details) => {
+      if (details.reason === "error") {
+        console.error("ElevenLabs conversation disconnected:", details)
+      }
+    },
+    onAgentToolResponse: (toolResponse) => {
+      console.info("ElevenLabs agent tool response:", JSON.stringify(toolResponse))
+    },
+    onIncomingEvent: (event) => {
+      if (event.type === "error") {
+        console.error("ElevenLabs server event:", JSON.stringify(event.error_event))
+      } else if (event.type === "agent_tool_response") {
+        console.info(
+          "ElevenLabs agent tool response event:",
+          JSON.stringify(event.agent_tool_response)
+        )
+      }
     },
   })
 
@@ -102,13 +125,28 @@ export default function StartCall({
   }, [conversationId, hasStartedSession])
 
   useEffect(() => {
-    if (!hasStartedSession || status !== "disconnected" || isFinishing) return
+    if (
+      !hasStartedSession ||
+      !hasConnectedSessionRef.current ||
+      status !== "disconnected" ||
+      isFinishing
+    ) {
+      return
+    }
 
     setIsFinishing(true)
 
     void (async () => {
+      const finalElapsedSeconds =
+        startedAtRef.current == null
+          ? elapsedSeconds
+          : Math.max(0, Math.floor((Date.now() - startedAtRef.current) / 1000))
+      const finalDuration = formatDuration(finalElapsedSeconds)
+      durationRef.current = finalDuration
+      setElapsedSeconds(finalElapsedSeconds)
+
       if (conversationIdRef.current != null) {
-        await updateConversation(conversationIdRef.current, { duration: durationRef.current })
+        await updateConversation(conversationIdRef.current, { duration: finalDuration })
         router.push(
           `/app/language-infos/${languageInfo.id}/conversations/${conversationIdRef.current}`
         )
@@ -117,7 +155,7 @@ export default function StartCall({
 
       router.push(`/app/language-infos/${languageInfo.id}/conversations`)
     })()
-  }, [hasStartedSession, isFinishing, languageInfo.id, router, status])
+  }, [elapsedSeconds, hasStartedSession, isFinishing, languageInfo.id, router, status])
 
   if (status === "disconnected" && !hasStartedSession) {
     return (
@@ -135,7 +173,8 @@ export default function StartCall({
 
             setConversationId(response.id)
             setHasStartedSession(true)
-            startedAtRef.current = Date.now()
+            hasConnectedSessionRef.current = false
+            startedAtRef.current = null
             setElapsedSeconds(0)
 
             startSession({

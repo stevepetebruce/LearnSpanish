@@ -10,6 +10,21 @@ import { insertConversation, updateConversation as updateConversationDb } from "
 import { getConversationIdTag } from "./dbCache"
 import { CreateConversation } from "./permissions"
 import { PLAN_LIMIT_MESSAGE } from "@/lib/errorToast"
+import arcjet, { request, tokenBucket } from "@arcjet/next"
+import { env } from "@/data/env/server"
+
+const aj = arcjet({
+  characteristics: ["userId"],
+  key: env.ARCJET_KEY,
+  rules: [
+    tokenBucket({
+      capacity: 12,
+      refillRate: 4,
+      interval: "1d",
+      mode: "LIVE",
+    }),
+  ],
+})
 
 export async function createConversation({
   languageInfoId,
@@ -24,7 +39,13 @@ export async function createConversation({
   if (!(await CreateConversation())) {
     return { error: true, message: PLAN_LIMIT_MESSAGE }
   }
-  // TODO:Rate limit
+  // Rate limit
+  const decision = await aj.protect(await request(), { userId, requested: 1 })
+
+  if (decision.isDenied()) {
+    return { error: true, message: PLAN_LIMIT_MESSAGE }
+  }
+
   // language info
   const languageInfo = await getLanguageInfo(languageInfoId, userId)
   if (languageInfo == null) {
