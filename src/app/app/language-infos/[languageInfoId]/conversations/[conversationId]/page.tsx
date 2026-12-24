@@ -20,6 +20,7 @@ import { cacheTag } from "next/dist/server/use-cache/cache-tag"
 import { notFound } from "next/navigation"
 import { Suspense } from "react"
 import { getUser } from "@/features/users/actions"
+import { TranscriptRetry } from "./_TranscriptRetry"
 
 export default async function ConversationPage({
   params,
@@ -100,13 +101,21 @@ async function Messages({
     return redirectToSignIn()
   }
   const { elevenConversationId } = await conversation
-  if (elevenConversationId == null) return notFound()
+  if (elevenConversationId == null) {
+    return <TranscriptRetry message="The conversation transcript is not linked yet." />
+  }
 
   let condensedMessages: { isUser: boolean; content: string[] }[] = []
   let transcriptErrorMessage: string | null = null
+  let transcriptPending = false
 
   try {
-    condensedMessages = condenseMessages(await fetchConversationMessages(elevenConversationId))
+    const { status, transcript } = await fetchConversationMessages(elevenConversationId)
+    condensedMessages = condenseMessages(transcript)
+    transcriptPending = status === "in-progress" || status === "processing"
+    if (status === "failed") {
+      transcriptErrorMessage = "ElevenLabs could not process this conversation transcript."
+    }
   } catch (error) {
     if (
       error instanceof ElevenLabsConversationError &&
@@ -120,6 +129,7 @@ async function Messages({
         error instanceof Error
           ? error.message
           : "Unable to load transcript from ElevenLabs right now."
+      transcriptPending = error instanceof ElevenLabsConversationError && error.statusCode === 404
     }
   }
 
@@ -132,13 +142,22 @@ async function Messages({
   }
 
   if (transcriptErrorMessage != null) {
-    return (
-      <p className="text-sm text-muted-foreground max-w-5xl mx-auto">{transcriptErrorMessage}</p>
-    )
+    return <TranscriptRetry message={transcriptErrorMessage} autoRetry={transcriptPending} />
   }
 
   return (
-    <CondensedMessages messages={condensedMessages} user={user} className="max-w-5xl mx-auto" />
+    <div className="space-y-4">
+      {condensedMessages.length > 0 ? (
+        <CondensedMessages messages={condensedMessages} user={user} className="max-w-5xl mx-auto" />
+      ) : !transcriptPending ? (
+        <p className="text-sm text-muted-foreground max-w-5xl mx-auto">
+          No messages were recorded for this conversation.
+        </p>
+      ) : null}
+      {transcriptPending && (
+        <TranscriptRetry message="The transcript is still processing." autoRetry />
+      )}
+    </div>
   )
 }
 

@@ -43,6 +43,7 @@ export default function StartCall({
   const conversationIdRef = useRef<string | null>(null)
   const durationRef = useRef("00:00:00")
   const hasConnectedSessionRef = useRef(false)
+  const saveElevenIdRef = useRef<Promise<unknown> | null>(null)
 
   const {
     startSession,
@@ -58,7 +59,14 @@ export default function StartCall({
       startedAtRef.current = Date.now()
       setElapsedSeconds(0)
       if (conversationIdRef.current != null) {
-        void updateConversation(conversationIdRef.current, { elevenConversationId })
+        saveElevenIdRef.current = updateConversation(conversationIdRef.current, {
+          elevenConversationId,
+        }).then(
+          (result) => {
+            if (result.error) errorToast(result.message || "Unable to save conversation ID")
+          },
+          () => errorToast("Unable to save conversation ID")
+        )
       }
     },
     onMessage: (payload) => {
@@ -146,6 +154,7 @@ export default function StartCall({
       setElapsedSeconds(finalElapsedSeconds)
 
       if (conversationIdRef.current != null) {
+        await saveElevenIdRef.current
         await updateConversation(conversationIdRef.current, { duration: finalDuration })
         router.push(
           `/app/language-infos/${languageInfo.id}/conversations/${conversationIdRef.current}`
@@ -172,8 +181,10 @@ export default function StartCall({
             }
 
             setConversationId(response.id)
+            conversationIdRef.current = response.id
             setHasStartedSession(true)
             hasConnectedSessionRef.current = false
+            saveElevenIdRef.current = null
             startedAtRef.current = null
             setElapsedSeconds(0)
 

@@ -1,6 +1,6 @@
 import { env } from "@/data/env/server"
 import { ElevenLabsClient } from "elevenlabs"
-import type { ConversationHistoryTranscriptCommonModelOutput } from "elevenlabs/api"
+import type { GetConversationResponseModel } from "elevenlabs/api"
 
 export class ElevenLabsConversationError extends Error {
   constructor(
@@ -15,14 +15,12 @@ export class ElevenLabsConversationError extends Error {
 
 export async function fetchConversationMessages(
   elevenConversationId: string
-): Promise<ConversationHistoryTranscriptCommonModelOutput[]> {
-  "use cache"
-
+): Promise<Pick<GetConversationResponseModel, "status" | "transcript">> {
   try {
     const client = new ElevenLabsClient({ apiKey: env.ELEVENLABS_API_KEY })
     const conversation = await client.conversationalAi.getConversation(elevenConversationId)
 
-    return conversation.transcript ?? []
+    return { status: conversation.status, transcript: conversation.transcript ?? [] }
   } catch (error) {
     const statusCode =
       typeof error === "object" && error != null && "statusCode" in error

@@ -9,7 +9,7 @@ import { and, eq } from "drizzle-orm"
 import { insertConversation, updateConversation as updateConversationDb } from "./db"
 import { getConversationIdTag } from "./dbCache"
 import { CreateConversation } from "./permissions"
-import { PLAN_LIMIT_MESSAGE } from "@/lib/errorToast"
+import { PLAN_LIMIT_MESSAGE, RATE_LIMIT_MESSAGE } from "@/lib/errorToast"
 import arcjet, { request, tokenBucket } from "@arcjet/next"
 import { env } from "@/data/env/server"
 
@@ -43,7 +43,7 @@ export async function createConversation({
   const decision = await aj.protect(await request(), { userId, requested: 1 })
 
   if (decision.isDenied()) {
-    return { error: true, message: PLAN_LIMIT_MESSAGE }
+    return { error: true, message: RATE_LIMIT_MESSAGE }
   }
 
   // language info
