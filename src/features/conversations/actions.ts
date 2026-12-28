@@ -12,6 +12,8 @@ import { CreateConversation } from "./permissions"
 import { PLAN_LIMIT_MESSAGE, RATE_LIMIT_MESSAGE } from "@/lib/errorToast"
 import arcjet, { request, tokenBucket } from "@arcjet/next"
 import { env } from "@/data/env/server"
+import { generateAiConversationFeedback } from "@/services/ai/conversations"
+import { updateTag } from "next/cache"
 
 const aj = arcjet({
   characteristics: ["userId"],
@@ -81,6 +83,33 @@ export async function updateConversation(
   return { error: false }
 }
 
+export async function generateConversationFeedback(conversationId: string) {
+  const { userId, user } = await getCurrentUser({ allData: true })
+  if (userId == null || user == null) {
+    return { error: true, message: "You don't have permission." }
+  }
+  const conversation = await getConversation(conversationId, userId)
+
+  if (conversation == null) {
+    return { error: true, message: "You don't have permission." }
+  }
+  if (conversation.elevenConversationId == null) {
+    return { error: true, message: "Conversation is not linked to ElevenLabs." }
+  }
+  const feedback = await generateAiConversationFeedback({
+    elevenConversationId: conversation.elevenConversationId,
+    languageInfo: conversation.languageInfo,
+    userName: user.name,
+  })
+  if (feedback == null) {
+    return { error: true, message: "Unable to generate feedback." }
+  }
+  await updateConversationDb(conversationId, { feedback })
+  // Expire the cached conversation immediately so this action returns fresh UI.
+  updateTag(getConversationIdTag(conversationId))
+  return { error: false }
+}
+
 //const { userId } = await getCurrentUser()
 
 async function getLanguageInfo(id: string, userId: string) {
@@ -96,7 +125,11 @@ async function getConversation(id: string, userId: string) {
   cacheTag(getConversationIdTag(id))
   const conversation = await db.query.ConversationTable.findFirst({
     where: eq(ConversationTable.id, id),
-    with: { languageInfo: { columns: { id: true, userId: true } } },
+    with: {
+      languageInfo: {
+        columns: { id: true, userId: true, description: true, title: true, experienceLevel: true },
+      },
+    },
   })
 
   if (conversation == null) return null

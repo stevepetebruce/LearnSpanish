@@ -21,6 +21,9 @@ import { notFound } from "next/navigation"
 import { Suspense } from "react"
 import { getUser } from "@/features/users/actions"
 import { TranscriptRetry } from "./_TranscriptRetry"
+import { ActionButton } from "@/components/ui/action-button"
+import { generateConversationFeedback } from "@/features/conversations/actions"
+import { formatFeedback } from "@/features/conversations/lib/formatFeedback"
 
 export default async function ConversationPage({
   params,
@@ -69,14 +72,25 @@ export default async function ConversationPage({
             item={conversation}
             fallback={<SkeletonButton className="w-32" />}
             result={(i) =>
-              i.feedback == null ? null : ( // todo: feedback is null, show a disabled button with a tooltip that says "Feedback is not available yet"
+              i.feedback == null ? (
+                <ActionButton action={generateConversationFeedback.bind(null, i.id)}>
+                  Generate Feedback
+                </ActionButton> // todo: feedback is null, show a disabled button with a tooltip that says "Feedback is not available yet"
+              ) : (
                 <Dialog>
                   <DialogTrigger asChild>
                     <Button>View Feedback</Button>
                   </DialogTrigger>
-                  <DialogContent className="md:max-w-3xl lg:max-w-4xl max-h-[calc(100% - 2rem)] overflow-y-auto flex flex-col">
+                  <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col md:max-w-3xl lg:max-w-4xl">
                     <DialogTitle>Feedback</DialogTitle>
-                    <MarkdownRenderer>{i.feedback}</MarkdownRenderer>
+                    <div
+                      className="min-h-0 overflow-y-auto"
+                      role="region"
+                      aria-label="Feedback text"
+                      tabIndex={0}
+                    >
+                      <MarkdownRenderer>{formatFeedback(i.feedback)}</MarkdownRenderer>
+                    </div>
                   </DialogContent>
                 </Dialog>
               )
