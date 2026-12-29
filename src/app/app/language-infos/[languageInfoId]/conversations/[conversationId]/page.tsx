@@ -81,7 +81,7 @@ export default async function ConversationPage({
                   <DialogTrigger asChild>
                     <Button>View Feedback</Button>
                   </DialogTrigger>
-                  <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col md:max-w-3xl lg:max-w-4xl">
+                  <DialogContent className="flex max-h-[calc(100%-2rem)] flex-col md:max-w-3xl lg:max-w-4xl">
                     <DialogTitle>Feedback</DialogTitle>
                     <div
                       className="min-h-0 overflow-y-auto"
