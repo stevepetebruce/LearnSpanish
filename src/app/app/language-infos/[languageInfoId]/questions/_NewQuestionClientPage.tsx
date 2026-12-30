@@ -7,9 +7,10 @@ import { LoadingSwap } from "@/components/ui/loading-swap"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Textarea } from "@/components/ui/textarea"
-import { questionDifficulties, type LanguageInfoTable } from "@/drizzle/schema"
+import { questionDifficulties, QuestionDifficulty, type LanguageInfoTable } from "@/drizzle/schema"
 import { formatQuestionDifficulty } from "@/features/questions/formatters"
-import { stat } from "fs"
+import { errorToast } from "@/lib/errorToast"
+import { useCompletion } from "@ai-sdk/react"
 import { useState } from "react"
 
 type Status = "awaiting-answer" | "awaiting-difficulty" | "init"
@@ -20,16 +21,69 @@ export function NewQuestionClientPage({
   languageInfo: Pick<typeof LanguageInfoTable.$inferSelect, "id" | "name" | "title">
 }) {
   const [status, setStatus] = useState<Status>("init")
-  const question = null
-  const feedback = null
   const [answer, setAnswer] = useState<string | null>(null)
+  const questionID = "" //TODO: implement question id when generating questions
+
+  const {
+    complete: generateQuestion,
+    completion: question,
+    setCompletion: setQuestion,
+    isLoading: isGeneratingQuestion,
+    data,
+  } = useCompletion({
+    api: "/api/ai/questions/generate-question",
+    onFinish: () => {
+      setStatus("awaiting-answer")
+    },
+    onError: (error) => {
+      errorToast(error.message)
+    },
+  })
+
+  const {
+    complete: generateFeedback,
+    completion: feedback,
+    setCompletion: setFeedback,
+    isLoading: isGeneratingFeedback,
+  } = useCompletion({
+    api: "/api/ai/questions/generate-feedback",
+    onFinish: () => {
+      setStatus("awaiting-difficulty")
+    },
+    onError: (error) => {
+      errorToast(error.message)
+    },
+  })
+
   return (
     <div className="flex flex-col items-center gap-4 w-full mx-w-[2000px] mx-auto flex-grow h-screen-header">
       <div className="container flex gap-4 mt-4 items-center justify-between">
         <div className="flex-grow basis-0">
           <BackLink href={`/app/language-infos/${languageInfo.id}`}>{languageInfo.name}</BackLink>
         </div>
-        <Controls status={status} />
+        <Controls
+          reset={() => {
+            setQuestion("")
+            setFeedback("")
+            setAnswer(null)
+            setStatus("init")
+          }}
+          disableAnswerButton={answer == null || answer.trim() === "" || questionID == null}
+          status={status}
+          isLoading={isGeneratingQuestion || isGeneratingFeedback}
+          generateFeedback={() => {
+            if (answer == null || answer.trim() === "" || questionID == null) return
+
+            // TODO: question id
+            generateFeedback(answer?.trim(), { body: { questionID } })
+          }}
+          generateQuestion={(difficulty) => {
+            setQuestion("")
+            setFeedback("")
+            setAnswer(null)
+            generateQuestion(difficulty, { body: { languageInfoId: languageInfo.id } })
+          }}
+        />
         <div className="flex-grow hidden md:block" />
       </div>
       <QuestionContainer
@@ -100,13 +154,33 @@ function QuestionContainer({
   )
 }
 
-function Controls({ status }: { status?: Status }) {
-  // fixme: implement loading state for buttons
-  const isLoading = false
+function Controls({
+  disableAnswerButton,
+  status,
+  isLoading,
+  generateQuestion,
+  generateFeedback,
+  reset,
+}: {
+  disableAnswerButton: boolean
+
+  status?: Status
+  isLoading: boolean
+  generateQuestion: (difficulty: QuestionDifficulty) => void
+  generateFeedback: () => void
+  reset: () => void
+}) {
   return (
     <div className="flex gap-2">
       {status === "awaiting-answer" ? (
-        <Button size="sm">Submit Answer</Button>
+        <>
+          <Button size="sm" onClick={reset} disabled={isLoading} variant="outline">
+            <LoadingSwap isLoading={isLoading}>Skip</LoadingSwap>
+          </Button>
+          <Button size="sm" onClick={generateFeedback} disabled={disableAnswerButton}>
+            <LoadingSwap isLoading={isLoading}>Answer</LoadingSwap>
+          </Button>
+        </>
       ) : (
         questionDifficulties.map((difficulty) => (
           <Button
@@ -114,7 +188,7 @@ function Controls({ status }: { status?: Status }) {
             size="sm"
             disabled={isLoading}
             onClick={() => {
-              // TODO impliment onclick
+              generateQuestion(difficulty)
             }}
           >
             <LoadingSwap isLoading={isLoading}>{formatQuestionDifficulty(difficulty)}</LoadingSwap>
